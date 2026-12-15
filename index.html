@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MagnifyAll - Product Reader</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -18,7 +18,7 @@
             border-radius: 12px; font-size: 22px; font-weight: bold;
             margin: 10px; border: none; cursor: pointer;
         }
-        #reader button:focus-visible, button:focus-visible, a:focus-visible {
+        #reader button:focus-visible, button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
             outline: 3px solid #fbbf24; outline-offset: 2px;
         }
         #reader a { display: none !important; }
@@ -32,6 +32,7 @@
             <i class="fa-solid fa-spinner fa-spin" style="font-size:4rem; color:#4f46e5; margin-bottom:1rem;"></i>
             <h2 style="font-family:sans-serif; color:#334155; font-size:1.5rem; font-weight:bold;">Loading Magnifier...</h2>
         </div>
+        <noscript><p style="font-family:sans-serif; text-align:center; padding:2rem;">MagnifyAll needs JavaScript to scan barcodes and search product databases. Please enable JavaScript or try a modern browser.</p></noscript>
     </div>
 
     <script type="text/babel">
@@ -50,6 +51,15 @@
             }
         };
 
+        const parseStoredHistory = (raw) => {
+            const empty = { success: [], failed: [] };
+            try {
+                const p = JSON.parse(raw);
+                const valid = (list) => Array.isArray(list) ? list.filter(i => i && typeof i === 'object' && typeof i.query === 'string') : [];
+                return { success: valid(p?.success), failed: valid(p?.failed) };
+            } catch(e) { return empty; }
+        };
+
         const App = () => {
             const [scanning, setScanning] = useState(false);
             const [searchInput, setSearchInput] = useState("");
@@ -62,13 +72,13 @@
             const scannerRef = useRef(null);
 
             const [history, setHistory] = useState(() => {
-                try { return JSON.parse(localStorage.getItem('magnifyAll_history')) || { success: [], failed: [] }; }
+                try { return parseStoredHistory(localStorage.getItem('magnifyAll_history')); }
                 catch(e) { return { success: [], failed: [] }; }
             });
             const [showHistory, setShowHistory] = useState(false);
             const [historyTab, setHistoryTab] = useState("success");
 
-            useEffect(() => { localStorage.setItem('magnifyAll_history', JSON.stringify(history)); }, [history]);
+            useEffect(() => { try { localStorage.setItem('magnifyAll_history', JSON.stringify(history)); } catch(e) {} }, [history]);
 
             // Hash navigation
             useEffect(() => {
@@ -132,6 +142,8 @@
             // Scanner
             useEffect(() => {
                 let html5QrCode;
+                let cancelled = false;
+                let scanHandled = false;
                 if (scanning && window.Html5Qrcode) {
                     html5QrCode = new window.Html5Qrcode("reader");
                     scannerRef.current = html5QrCode;
@@ -139,19 +151,25 @@
                         { facingMode: "environment" },
                         { fps: 10, qrbox: { width: 250, height: 150 }, aspectRatio: 1.0 },
                         (decodedText) => {
-                            if (html5QrCode.isScanning) {
-                                html5QrCode.stop().then(() => searchUniversal(decodedText)).catch(() => searchUniversal(decodedText));
-                            }
+                            if (scanHandled || !html5QrCode.isScanning) return;
+                            scanHandled = true;
+                            html5QrCode.stop().then(() => searchUniversal(decodedText)).catch(() => searchUniversal(decodedText));
                         },
                         () => {}
                     ).catch(err => {
+                        if (cancelled) return;
                         let msg = "Could not start camera. Ensure:\n• HTTPS is used\n• Camera permission granted\n• No other app using camera";
                         setError(msg);
                         window.location.hash = 'error';
                         setScanning(false);
                     });
+                } else if (scanning) {
+                    setError("Barcode scanner failed to load. Check your connection and reload the page.");
+                    window.location.hash = 'error';
+                    setScanning(false);
                 }
                 return () => {
+                    cancelled = true;
                     if (scannerRef.current && scannerRef.current.isScanning) {
                         scannerRef.current.stop().catch(() => {});
                     }
@@ -212,7 +230,7 @@
 
                         // 3) FDA
                         if (!foundData) {
-                            const fdaQueries = [cleanQuery, upcQuery, fdaQuery].filter((v,i,a) => a.indexOf(v)===i);
+                            const fdaQueries = [cleanQuery, upcQuery, fdaQuery].filter(Boolean).filter((v,i,a) => a.indexOf(v)===i);
                             for (const q of fdaQueries) {
                                 try {
                                     const fdaRes = await fetchWithTimeout(`https://api.fda.gov/drug/label.json?search=openfda.upc:"${q}"&limit=1`);
@@ -234,9 +252,10 @@
 
                         if (!foundData) throw new Error("Barcode not found in any database. Try typing the product name instead.");
                     } else {
-                        // Name search (unchanged)
+                        // Name search
                         try {
-                            const fdaRes = await fetchWithTimeout(`https://api.fda.gov/drug/label.json?search=openfda.brand_name:"${cleanQuery}"&limit=1`);
+                            const fdaPhrase = cleanQuery.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                            const fdaRes = await fetchWithTimeout(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(`openfda.brand_name:"${fdaPhrase}"`)}&limit=1`);
                             const fdaData = await fdaRes.json();
                             if (fdaData.results?.length) { foundData = fdaData.results[0]; foundType = "medicine"; }
                         } catch(e) {}
@@ -280,17 +299,20 @@
                 }
             };
 
+            const retrySearch = (query) => { setShowHistory(false); searchUniversal(query); };
+            const retryKeyDown = (query) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); retrySearch(query); } };
+
             const increaseText = () => setTextSize(prev => Math.min(prev+6, 54));
             const decreaseText = () => setTextSize(prev => Math.max(prev-6, 16));
 
-            const cleanFdaText = (arr) => arr?.[0]?.replace(/^(ACTIVE INGREDIENT|INACTIVE INGREDIENTS|WARNINGS|PURPOSE):?/i,'').trim() || null;
+            const cleanFdaText = (arr) => { const v = typeof arr?.[0] === 'string' ? arr[0].replace(/^(ACTIVE INGREDIENTS?|INACTIVE INGREDIENTS?|WARNINGS?|PURPOSE):?/i,'').trim() : ''; return v || null; };
             const formatIngredients = (txt) => (txt||'').split(/,(?![^()]*\))/).map(i => i.trim().replace(/^_|_$/g,'').trim()).filter(Boolean);
 
             const renderOpenFacts = (theme) => (
                 <>
                     <div className={`bg-${theme.color}-50 p-6 border-b border-${theme.color}-100`}>
                         <div className="flex items-start gap-4">
-                            {productData.image_url ? <img src={productData.image_url} className="w-20 h-20 rounded-xl border bg-white" /> : <i className={`fa-solid ${theme.icon} text-${theme.color}-500 text-5xl`}></i>}
+                            {productData.image_url ? <img src={productData.image_url} alt="" className="w-20 h-20 rounded-xl border bg-white" /> : <i className={`fa-solid ${theme.icon} text-${theme.color}-500 text-5xl`}></i>}
                             <div>
                                 <span className={`bg-${theme.color}-200 text-${theme.color}-800 text-xs font-bold px-3 py-1 rounded-full uppercase`}>{theme.label}</span>
                                 <h2 className="text-2xl font-extrabold text-slate-900 mt-1">{productData.product_name||"Unknown"}</h2>
@@ -303,7 +325,7 @@
                             <i className="fa-solid fa-triangle-exclamation text-amber-600 text-2xl shrink-0 mt-1"></i>
                             <div>
                                 <h3 className="text-xl font-bold text-amber-900 mb-1">Allergens</h3>
-                                <p className="text-lg text-amber-800">{productData.allergens_hierarchy.map(a=>typeof a==='string'?a.replace('en:','').replace('-',' '):'').join(', ')}</p>
+                                <p className="text-lg text-amber-800">{productData.allergens_hierarchy.map(a=>typeof a==='string'?a.replace(/^en:/,'').replace(/-/g,' '):'').join(', ')}</p>
                             </div>
                         </div>
                     )}
@@ -362,7 +384,7 @@
                 <>
                     <div className="bg-indigo-50 p-6 border-b border-indigo-100">
                         <div className="flex items-start gap-4">
-                            {productData.images?.[0] ? <img src={productData.images[0]} className="w-20 h-20 rounded-xl border bg-white" /> : <i className="fa-solid fa-box text-indigo-500 text-5xl"></i>}
+                            {productData.images?.[0] ? <img src={productData.images[0]} alt="" className="w-20 h-20 rounded-xl border bg-white" /> : <i className="fa-solid fa-box text-indigo-500 text-5xl"></i>}
                             <div>
                                 <span className="bg-indigo-200 text-indigo-800 text-xs font-bold px-3 py-1 rounded-full uppercase">General</span>
                                 <h2 className="text-2xl font-extrabold text-slate-900 mt-1">{productData.title||"Unknown"}</h2>
@@ -389,11 +411,11 @@
                         <div className="flex gap-2">
                             {productData && !showHistory && (
                                 <>
-                                    <button onClick={decreaseText} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg"><i className="fa-solid fa-magnifying-glass-minus"></i></button>
-                                    <button onClick={increaseText} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg"><i className="fa-solid fa-magnifying-glass-plus"></i></button>
+                                    <button onClick={decreaseText} aria-label="Decrease text size" className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg"><i className="fa-solid fa-magnifying-glass-minus"></i></button>
+                                    <button onClick={increaseText} aria-label="Increase text size" className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg"><i className="fa-solid fa-magnifying-glass-plus"></i></button>
                                 </>
                             )}
-                            <button onClick={resetApp} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg" title="Home"><i className="fa-solid fa-house"></i></button>
+                            <button onClick={resetApp} aria-label="Home" className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg" title="Home"><i className="fa-solid fa-house"></i></button>
                         </div>
                     </header>
 
@@ -441,8 +463,8 @@
                                 </div>
                                 <div className="space-y-3 max-h-[50vh] overflow-y-auto">
                                     {historyTab==="success" && history.success.map((item,i)=>(
-                                        <div key={i} className="p-3 bg-slate-50 rounded-xl hover:bg-slate-100 flex justify-between items-center cursor-pointer"
-                                            onClick={() => { setShowHistory(false); searchUniversal(item.query); }}>
+                                        <div key={i} role="button" tabIndex={0} onKeyDown={retryKeyDown(item.query)} className="p-3 bg-slate-50 rounded-xl hover:bg-slate-100 flex justify-between items-center cursor-pointer"
+                                            onClick={() => retrySearch(item.query)}>
                                             <div>
                                                 <p className="font-bold text-slate-800">{item.name}</p>
                                                 <p className="text-xs text-slate-500">{item.query} • {new Date(item.date).toLocaleDateString()}</p>
@@ -452,8 +474,8 @@
                                     ))}
                                     {historyTab==="success" && history.success.length===0 && <p className="text-slate-400 text-center py-6">No successful scans yet.</p>}
                                     {historyTab==="failed" && history.failed.map((item,i)=>(
-                                        <div key={i} className="p-3 bg-red-50 rounded-xl hover:bg-red-100 flex justify-between items-center cursor-pointer"
-                                            onClick={() => { setShowHistory(false); searchUniversal(item.query); }}>
+                                        <div key={i} role="button" tabIndex={0} onKeyDown={retryKeyDown(item.query)} className="p-3 bg-red-50 rounded-xl hover:bg-red-100 flex justify-between items-center cursor-pointer"
+                                            onClick={() => retrySearch(item.query)}>
                                             <div>
                                                 <p className="font-bold text-red-800">{item.query}</p>
                                                 <p className="text-xs text-red-600">{item.error}</p>
@@ -487,8 +509,8 @@
                                 <div className="bg-white rounded-2xl p-6 shadow-sm">
                                     <h3 className="text-xl font-bold text-slate-800 mb-4">Or type barcode</h3>
                                     <form onSubmit={handleManualSearch} className="flex flex-col gap-3">
-                                        <input type="text" value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="e.g. 0049000028904" className="w-full p-4 text-lg border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none" />
-                                        <button type="submit" disabled={!searchInput} className="w-full py-4 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 text-white rounded-xl text-lg font-bold">
+                                        <input type="text" aria-label="Barcode or product name" value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="e.g. 0049000028904" className="w-full p-4 text-lg border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none" />
+                                        <button type="submit" disabled={!searchInput.trim()} className="w-full py-4 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 text-white rounded-xl text-lg font-bold">
                                             <i className="fa-solid fa-search mr-2"></i> Find Details
                                         </button>
                                     </form>
