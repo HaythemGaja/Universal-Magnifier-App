@@ -206,3 +206,169 @@ Exact results on this machine (Node v24.21.0):
   **not executed in a browser**; edits follow the file's existing JSX
   patterns verbatim and helper JS was executed via the tests, but a
   browser load is the real check.
+
+---
+
+## Second pass — fresh eyes (Ember second session)
+
+Scope: pass-1 fixes 1–14 above were read and left in place, not redone.
+One pass-1 test pin was updated to the strengthened scanner guard (S2).
+One pass-1 found-not-fixed item (bottom-nav stale highlight) is now fixed
+(S4) because the smallest fix pass 1 named — track the hash in state — is
+safe without a browser; the other pass-1 found-not-fixed items remain
+unfixed for the reasons stated there and are restated below. Tree read
+whole again: `index.html` (574 lines after pass-2 fixes), `README.md`,
+`tests/fixes.test.js` (214 lines). No commit, push, or remote touched (this
+tree is not a git checkout); no emulator started; no credentials added.
+
+Disclosures: nothing was removed. No layout, content, or row-order/
+visibility changes. The only new render text is S5's failure-path message
+(shown only when the app never loads) and S1's `unknown date` fallback
+(shown only for malformed stored entries). One addition: the S5 watchdog
+`<script>`. All other changes are logic guards or non-visual attributes.
+
+### New findings and fixes (all in `index.html` unless noted)
+
+S1. **Stored-history sanitization (pass-1 fix 3) was incomplete: malformed
+   `name`/`error` values still crashed the history view, and dates rendered
+   as "Invalid Date".** Mechanism: the pass-1 filter required only a string
+   `query`, so `{query:"123", name:{…}}` passed and `{item.name}` then threw
+   React's "Objects are not valid as a React child"; likewise a non-string
+   `error` in failed rows. A `date:"bad"` rendered literally "Invalid Date",
+   and blank/whitespace queries were kept as zombie retry rows. Reproduced
+   pre-fix with a probe extracting the real `parseStoredHistory`
+   (object name kept, `error` object kept, blank query kept, date `"bad"` →
+   Invalid Date). Fix: the filter also requires a non-blank query, and kept
+   entries are normalized — `name` falls back to the query unless a non-empty
+   string, `error` falls back to `''`, unparseable `date` falls back to `''`
+   — plus a render guard printing `unknown date` for unparseable dates.
+   Pinned by 3 new tests (behavioral on the extracted helper + render pin).
+
+S2. **Scanner late-async races remained after pass-1 fix 6.** (a) If the user
+   left the scanner while `start()` was still pending, effect cleanup saw
+   `isScanning === false` and stopped nothing; when `start()` later resolved
+   the camera ran with no owner and the `#reader` element already unmounted.
+   The pass-1 `cancelled` flag guarded only the rejection path. (b) A decode
+   callback firing after cleanup, or `stop()` settling after the user
+   navigated away, still called `searchUniversal`, hijacking navigation back
+   to the product/error view. Fix: `.then()` on `start()` stops the camera
+   when cancelled and scanning; the decode entry guard now includes
+   `cancelled`, and both `stop().then`/`catch` paths search only when
+   `!cancelled`. Pinned by 2 new tests; the pass-1 double-decode pin was
+   updated to the new guard string.
+
+S3. **13+-digit barcodes fetched the identical OpenFacts URL twice.**
+   Mechanism (probe-verified): `padStart(13)` and `padStart(12)` coincide for
+   any code of 13+ digits (e.g. `4006381333931`), so step 1 queried
+   openfoodfacts.org twice with the same URL and the fallback loop queried
+   beauty/products domains twice each — up to 3 wasted requests (8 s timeout
+   each) on the waterfall's critical path for the most common EAN-13 case.
+   Fix: skip the second step-1 fetch when `upcQuery === eanQuery`, and dedupe
+   `fallbackQueries` with the same `(v,i,a) => a.indexOf(v)===i` pattern the
+   FDA query list already used. Pinned by 1 new test.
+
+S4. **Bottom-nav highlight read `window.location.hash` during render**
+   (pass-1 found-not-fixed; now fixed). Mechanism as pass 1 stated: the
+   highlight refreshed only when a state change re-rendered, so a
+   hashchange whose handler set already-equal state left it stale. Fix: a
+   `currentHash` state initialized from `window.location.hash` and synced in
+   `onHashChange` (which also runs on mount); the three nav comparisons now
+   read state. Pinned by 1 new test.
+
+S5. **CDN failure with JavaScript enabled still spun forever** (residual of
+   pass-1 fix 2, whose `<noscript>` covers only JS-off). Mechanism: with JS
+   on but React/Babel CDN blocked, nothing replaced the loading spinner and
+   nothing explained why. Fix: a small vanilla watchdog `<script>` after the
+   Babel script — after 10 s, if `#root` still contains the initial
+   "Loading Magnifier" loader, it is replaced with reload advice. No app
+   view contains that text, so the watchdog cannot fire once React renders;
+   if React mounts later it replaces the advice. Tradeoff disclosed: a CDN
+   slower than 10 s shows the advice until mount completes. Pinned by 1 new
+   test, including a parse check (`new Function`) of the extracted watchdog.
+
+S6. **Loading and error views were silent for assistive tech.** Mechanism:
+   view swaps (spinner → product/error) produced no announcement, so a
+   screen-reader user got no signal that a search started or failed. Fix:
+   `role="status"` on the loading container and `role="alert"` on the error
+   container (non-visual attributes, same class as pass-1 fixes 11/13).
+   Pinned by 1 new test (markup only; see Unverified).
+
+S7. **Allergen join rendered stray commas for malformed entries.**
+   Mechanism (probe-verified): the pass-1 `typeof` guard maps non-strings to
+   `''`, so `['en:milk', 42, 'en:']` joined to `"milk, , "`. Fix:
+   `.filter(Boolean)` before `.join(', ')`; output unchanged for well-formed
+   data. Pinned by 1 new test.
+
+S8. **`cleanFdaText` left a stray colon when the heading had a space before
+   it.** Mechanism (probe-verified): `"ACTIVE INGREDIENT : Oxygen"` →
+   `": Oxygen"` pre-fix, `"Oxygen"` post-fix. Fix: `\s*:?` in the heading
+   regex. Pinned behaviorally by 1 new test; all pass-1 `cleanFdaText`
+   tests still pass unchanged.
+
+### Reviewed in pass 2, intentionally unchanged (restated)
+
+- Pass-1 restatements stand: no XSS sink (all API text renders as React
+  text); leading zeros preserved via `type="text"`; −6/+6 clamp to 16–54px
+  matches the README; `formatIngredients` parenthesised groups pinned;
+  `currentSearchId` stale-result guard works; header title click has the
+  labelled Home button beside it. README remains accurate (its waterfall
+  list omits UPCitemdb — an omission, not a falsehood; left unchanged).
+- **`safeBack` 100 ms race: still not fixed.** Pass-1 mechanism stands; a
+  deterministic Back policy per view is a product decision needing a real
+  browser to verify.
+- **Waterfall latency / no abort on navigate-away: still not fixed.**
+  `fetchWithTimeout` still owns a private controller nothing cancels;
+  fixing needs signal plumbing and/or parallel fallbacks. S3 removes only
+  the provably duplicate requests.
+- **Unbounded history growth / retry duplicates: still not fixed.** Cap or
+  dedup policy changes the `Found (n)` counts — a product choice. S1 drops
+  only blank-query zombies from malformed storage.
+- **CDN runtime assumptions: still not fixed.** Tailwind Play CDN runtime
+  class generation and Babel standalone transpilation remain; a build-step
+  migration is a redesign. S5 covers only the dead-loader symptom. SRI
+  hashes are absent on CDN scripts; correct hashes require fetching and
+  verifying the CDN files, which was not done — not guessed.
+- New notes, left as-is: reload/deep-link to `#product`/`#error` falls back
+  to home (in-memory product data is lost; acceptable); `resetApp` resets
+  text size to 24px via Home/title/product-Home (reset semantics); after a
+  camera-permission denial, the error view's Back returns to the scanner,
+  which auto-retries `start()` (browsers suppress repeat prompts after
+  denial; UX wart only); `fetchOpenFacts` does not check `res.ok`
+  (non-JSON error bodies throw at `res.json()` and are caught per step);
+  name search tries only FDA + Open Food Facts (a missing
+  beauty/products name search is a feature gap, out of scope);
+  `cleanFdaText` mid-string headings, nested-paren ingredient groups, and
+  non-string `ingredients_text` are unverified API-shape edges.
+
+### Tests (pass 2)
+
+`tests/fixes.test.js` extended from 23 to **34 tests** (11 new; 1 pass-1 pin
+updated for S2). Exact results on this machine (Node v24.21.0):
+
+- Command: `cd Universal-Magnifier-App && node --test tests/fixes.test.js`
+- Result: **tests 34, pass 34, fail 0**, exit code 0. (First post-fix run
+  piped through `tail` reported all 34 pass; the wrapper shell then failed
+  on a `PIPESTATUS` expansion, so the suite was rerun cleanly for the true
+  exit code above.)
+- Pre-fix reproduction: throwaway probe `/tmp/pass2probe.js` (not in tree)
+  extracted the real helpers and ran pre- and post-fix; quoted in S1/S3/S7/S8.
+- No build command exists (single-file CDN app); none was faked.
+- HTML sanity: Python `html.parser` fed the full file without error; doctype
+  present; 7 `<script>` opens and 7 closes (watchdog added); `createRoot`
+  intact; CRLF line endings preserved throughout (574 CRLF, 0 LF-only).
+- Secret scan over the tree: only hit is the pass-1 line above describing
+  the scan pattern itself. No credentials or keystores in tree.
+
+### Unverified (pass 2, plainly)
+
+- Scanner S2 timing (late `start()` resolution, decode-after-leave) under a
+  real camera: **not verified** — pinned statically; no camera/browser
+  session, per instructions.
+- Watchdog S5 DOM replacement in a real browser: **not verified** — syntax
+  parse-checked in tests only.
+- Live-region announcements (S6) and bottom-nav sync (S4): **not verified**
+  with assistive technology or browser back/forward; markup pins only.
+- Everything pass 1 listed remains unverified: live API responses, browser
+  back-button/`safeBack` timing, screen-reader behavior, Tailwind runtime
+  class generation, and browser JSX compilation after the edits. The app
+  was not executed in a browser in either pass.

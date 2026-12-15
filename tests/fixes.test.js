@@ -94,7 +94,7 @@ test('scanner reports an error when the scanner library failed to load', () => {
 });
 
 test('scanner handles a decoded barcode only once', () => {
-  assert.ok(html.includes('if (scanHandled || !html5QrCode.isScanning) return;'), 'double-decode guard missing');
+  assert.ok(html.includes('if (cancelled || scanHandled || !html5QrCode.isScanning) return;'), 'double-decode guard missing');
 });
 
 test('late camera-start failure does not hijack navigation after leaving scanner', () => {
@@ -146,4 +146,69 @@ test('formatIngredients keeps parenthesised groups together (regression pin)', (
     ['Sugar', 'Water (contains: milk, soy)', 'Salt']
   );
   assert.deepEqual(formatIngredients('_Sugar_, _Water_'), ['Sugar', 'Water']);
+});
+
+test('parseStoredHistory sanitizes non-string name and error fields', () => {
+  const raw = '{"success":[{"query":"123","name":{"x":1}},{"query":"456","name":42}],"failed":[{"query":"9","error":{"y":2}}]}';
+  const parsed = parseStoredHistory(raw);
+  assert.equal(parsed.success[0].name, '123');
+  assert.equal(typeof parsed.success[0].name, 'string');
+  assert.equal(parsed.success[1].name, '456');
+  assert.equal(parsed.failed[0].error, '');
+  assert.equal(typeof parsed.failed[0].error, 'string');
+});
+
+test('parseStoredHistory drops blank-query entries', () => {
+  const parsed = parseStoredHistory('{"success":[{"query":"  "},{"query":"123"}],"failed":[{"query":""}]}');
+  assert.deepEqual(parsed.success.map(i => i.query), ['123']);
+  assert.deepEqual(parsed.failed, []);
+});
+
+test('parseStoredHistory normalizes invalid dates and history rows guard the date render', () => {
+  const parsed = parseStoredHistory('{"success":[{"query":"1","date":"bad"},{"query":"2","date":"2026-01-01"}],"failed":[]}');
+  assert.equal(parsed.success[0].date, '');
+  assert.equal(parsed.success[1].date, '2026-01-01');
+  assert.ok(html.includes('Number.isNaN(Date.parse(item.date))'), 'date render guard missing');
+});
+
+test('scanner does not search after leaving during camera stop', () => {
+  const hits = html.split('if (!cancelled) searchUniversal(decodedText)').length - 1;
+  assert.equal(hits, 2);
+});
+
+test('scanner stops the camera when start resolves after leaving the scanner view', () => {
+  assert.ok(html.includes('if (cancelled && html5QrCode.isScanning)'), 'stop-on-late-start guard missing');
+});
+
+test('duplicate EAN/UPC barcode variants are fetched only once', () => {
+  assert.ok(html.includes('upcQuery !== eanQuery'), 'step-1 duplicate fetch guard missing');
+  assert.ok(html.includes('[eanQuery, upcQuery].filter(Boolean).filter((v,i,a) => a.indexOf(v)===i)'), 'fallback dedup missing');
+});
+
+test('bottom nav highlight tracks hash state instead of reading location during render', () => {
+  assert.ok(html.includes('const [currentHash, setCurrentHash]'), 'hash state missing');
+  assert.ok(html.includes('setCurrentHash(hash);'), 'hash state sync missing');
+  assert.ok(html.includes("${currentHash==='#scanner'"), 'nav does not use hash state');
+  assert.ok(!html.includes('window.location.hash==='), 'nav still reads location.hash in render');
+});
+
+test('loading and error views are announced to assistive tech', () => {
+  assert.ok(html.includes('role="status"'), 'loading live region missing');
+  assert.ok(html.includes('role="alert"'), 'error live region missing');
+});
+
+test('load-failure watchdog is present and parses', () => {
+  assert.ok(html.includes("indexOf('Loading Magnifier')"), 'watchdog loader check missing');
+  const m = html.match(/setTimeout\(function \(\) \{[\s\S]*?\}, 10000\);/);
+  assert.ok(m, 'watchdog timeout missing');
+  assert.doesNotThrow(() => new Function(m[0]));
+});
+
+test('allergen labels drop empty entries instead of rendering stray commas', () => {
+  assert.ok(html.includes(".filter(Boolean).join(', ')"), 'allergen empty-filter missing');
+});
+
+test('cleanFdaText handles a space before the heading colon', () => {
+  assert.equal(cleanFdaText(['ACTIVE INGREDIENT : Oxygen']), 'Oxygen');
+  assert.equal(cleanFdaText(['WARNINGS : Keep away']), 'Keep away');
 });

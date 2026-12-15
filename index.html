@@ -55,7 +55,12 @@
             const empty = { success: [], failed: [] };
             try {
                 const p = JSON.parse(raw);
-                const valid = (list) => Array.isArray(list) ? list.filter(i => i && typeof i === 'object' && typeof i.query === 'string') : [];
+                const valid = (list) => Array.isArray(list) ? list.filter(i => i && typeof i === 'object' && typeof i.query === 'string' && i.query.trim() !== '').map(i => ({
+                    ...i,
+                    name: typeof i.name === 'string' && i.name ? i.name : i.query,
+                    error: typeof i.error === 'string' ? i.error : '',
+                    date: !Number.isNaN(Date.parse(i.date)) ? i.date : ''
+                })) : [];
                 return { success: valid(p?.success), failed: valid(p?.failed) };
             } catch(e) { return empty; }
         };
@@ -77,6 +82,7 @@
             });
             const [showHistory, setShowHistory] = useState(false);
             const [historyTab, setHistoryTab] = useState("success");
+            const [currentHash, setCurrentHash] = useState(window.location.hash);
 
             useEffect(() => { try { localStorage.setItem('magnifyAll_history', JSON.stringify(history)); } catch(e) {} }, [history]);
 
@@ -84,6 +90,7 @@
             useEffect(() => {
                 const onHashChange = () => {
                     const hash = window.location.hash;
+                    setCurrentHash(hash);
                     if (hash === '#scanner') {
                         currentSearchId.current++;
                         setLoading(false);
@@ -151,12 +158,12 @@
                         { facingMode: "environment" },
                         { fps: 10, qrbox: { width: 250, height: 150 }, aspectRatio: 1.0 },
                         (decodedText) => {
-                            if (scanHandled || !html5QrCode.isScanning) return;
+                            if (cancelled || scanHandled || !html5QrCode.isScanning) return;
                             scanHandled = true;
-                            html5QrCode.stop().then(() => searchUniversal(decodedText)).catch(() => searchUniversal(decodedText));
+                            html5QrCode.stop().then(() => { if (!cancelled) searchUniversal(decodedText); }).catch(() => { if (!cancelled) searchUniversal(decodedText); });
                         },
                         () => {}
-                    ).catch(err => {
+                    ).then(() => { if (cancelled && html5QrCode.isScanning) html5QrCode.stop().catch(() => {}); }).catch(err => {
                         if (cancelled) return;
                         let msg = "Could not start camera. Ensure:\n• HTTPS is used\n• Camera permission granted\n• No other app using camera";
                         setError(msg);
@@ -203,7 +210,7 @@
                             const data = await fetchOpenFacts(eanQuery, "openfoodfacts.org");
                             if (data.status === 1) { foundData = data.product; foundType = "food"; }
                         } catch(e) {}
-                        if (!foundData) {
+                        if (!foundData && upcQuery !== eanQuery) {
                             try {
                                 const data = await fetchOpenFacts(upcQuery, "openfoodfacts.org");
                                 if (data.status === 1) { foundData = data.product; foundType = "food"; }
@@ -212,7 +219,7 @@
 
                         // 2) Fallback to other OpenFacts domains
                         if (!foundData) {
-                            const fallbackQueries = [eanQuery, upcQuery].filter(Boolean);
+                            const fallbackQueries = [eanQuery, upcQuery].filter(Boolean).filter((v,i,a) => a.indexOf(v)===i);
                             for (const domain of ["openbeautyfacts.org", "openproductsfacts.org"]) {
                                 if (foundData) break;
                                 for (const q of fallbackQueries) {
@@ -305,7 +312,7 @@
             const increaseText = () => setTextSize(prev => Math.min(prev+6, 54));
             const decreaseText = () => setTextSize(prev => Math.max(prev-6, 16));
 
-            const cleanFdaText = (arr) => { const v = typeof arr?.[0] === 'string' ? arr[0].replace(/^(ACTIVE INGREDIENTS?|INACTIVE INGREDIENTS?|WARNINGS?|PURPOSE):?/i,'').trim() : ''; return v || null; };
+            const cleanFdaText = (arr) => { const v = typeof arr?.[0] === 'string' ? arr[0].replace(/^(ACTIVE INGREDIENTS?|INACTIVE INGREDIENTS?|WARNINGS?|PURPOSE)\s*:?/i,'').trim() : ''; return v || null; };
             const formatIngredients = (txt) => (txt||'').split(/,(?![^()]*\))/).map(i => i.trim().replace(/^_|_$/g,'').trim()).filter(Boolean);
 
             const renderOpenFacts = (theme) => (
@@ -325,7 +332,7 @@
                             <i className="fa-solid fa-triangle-exclamation text-amber-600 text-2xl shrink-0 mt-1"></i>
                             <div>
                                 <h3 className="text-xl font-bold text-amber-900 mb-1">Allergens</h3>
-                                <p className="text-lg text-amber-800">{productData.allergens_hierarchy.map(a=>typeof a==='string'?a.replace(/^en:/,'').replace(/-/g,' '):'').join(', ')}</p>
+                                <p className="text-lg text-amber-800">{productData.allergens_hierarchy.map(a=>typeof a==='string'?a.replace(/^en:/,'').replace(/-/g,' '):'').filter(Boolean).join(', ')}</p>
                             </div>
                         </div>
                     )}
@@ -421,14 +428,14 @@
 
                     <main className="flex-1 max-w-2xl mx-auto w-full p-4">
                         {loading && (
-                            <div className="bg-white rounded-3xl shadow-sm p-12 flex flex-col items-center">
+                            <div role="status" className="bg-white rounded-3xl shadow-sm p-12 flex flex-col items-center">
                                 <i className="fa-solid fa-spinner fa-spin text-indigo-500 text-6xl mb-4"></i>
                                 <p className="text-xl text-slate-500">Searching catalogs…</p>
                             </div>
                         )}
 
                         {error && !loading && (
-                            <div className="bg-red-50 border-l-8 border-red-400 p-6 rounded-2xl text-center">
+                            <div role="alert" className="bg-red-50 border-l-8 border-red-400 p-6 rounded-2xl text-center">
                                 <i className="fa-solid fa-circle-exclamation text-red-400 text-5xl mb-4"></i>
                                 <h2 className="text-2xl font-bold text-red-800 mb-2">Not Found</h2>
                                 <p className="text-red-700 mb-4 whitespace-pre-line">{error}</p>
@@ -467,7 +474,7 @@
                                             onClick={() => retrySearch(item.query)}>
                                             <div>
                                                 <p className="font-bold text-slate-800">{item.name}</p>
-                                                <p className="text-xs text-slate-500">{item.query} • {new Date(item.date).toLocaleDateString()}</p>
+                                                <p className="text-xs text-slate-500">{item.query} • {Number.isNaN(Date.parse(item.date)) ? 'unknown date' : new Date(item.date).toLocaleDateString()}</p>
                                             </div>
                                             <i className="fa-solid fa-chevron-right text-slate-400"></i>
                                         </div>
@@ -539,13 +546,13 @@
 
                     {showBottomNav && (
                         <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-center py-2 z-20">
-                            <button onClick={() => window.location.hash = ''} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${window.location.hash===''?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = ''} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash===''?'text-indigo-600':'text-slate-400'}`}>
                                 <i className="fa-solid fa-house text-2xl"></i><span className="text-xs font-semibold">Home</span>
                             </button>
-                            <button onClick={() => window.location.hash = 'scanner'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${window.location.hash==='#scanner'?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = 'scanner'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#scanner'?'text-indigo-600':'text-slate-400'}`}>
                                 <i className="fa-solid fa-camera text-2xl"></i><span className="text-xs font-semibold">Scan</span>
                             </button>
-                            <button onClick={() => window.location.hash = 'history'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${window.location.hash==='#history'?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = 'history'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#history'?'text-indigo-600':'text-slate-400'}`}>
                                 <i className="fa-solid fa-clock-rotate-left text-2xl"></i><span className="text-xs font-semibold">History</span>
                             </button>
                         </nav>
@@ -555,6 +562,14 @@
         };
 
         ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+    <script>
+        setTimeout(function () {
+            var root = document.getElementById('root');
+            if (root && root.textContent.indexOf('Loading Magnifier') !== -1) {
+                root.innerHTML = '<p style="font-family:sans-serif;text-align:center;padding:2rem;">MagnifyAll failed to load. Check your network connection and reload the page.</p>';
+            }
+        }, 10000);
     </script>
 </body>
 </html>
