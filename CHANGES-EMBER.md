@@ -372,3 +372,203 @@ updated for S2). Exact results on this machine (Node v24.21.0):
   back-button/`safeBack` timing, screen-reader behavior, Tailwind runtime
   class generation, and browser JSX compilation after the edits. The app
   was not executed in a browser in either pass.
+
+---
+
+## Third pass — targeted (clean-checkout buildability, README accuracy, security)
+
+Scope per Ember-Plan-Dec15.md lane 4: themes only. Pass-1 fixes 1–14 and
+pass-2 fixes S1–S8 were read and left in place, not redone. Tree read whole
+again: `index.html` (562 lines after pass-3 fixes), `README.md` (49 lines
+after), `tests/fixes.test.js` (255 lines after). Every fix below has
+live evidence gathered this pass before the edit (quoted inline). No commit,
+push, or remote touched (this tree is not a git checkout); no emulator or
+browser started; the only network use was read-only probes against the
+CDN/API URLs the app itself uses (HEAD/GET, recorded below). A throwaway
+`python3 -m http.server` on a clean copy (port 18765) was started for the
+serve check and stopped after (pid verified by cmdline, then killed).
+
+Disclosures: one removal — the step-4 UPCitemdb block in `index.html`
+(T2; it was already incapable of succeeding, evidence below). `renderGeneral`
+and the `foundType === "general"` branches are now unreachable and were
+deliberately retained to keep the diff minimal (zero runtime cost; nothing
+sets type `"general"` anymore). No layout, content, or row-order/visibility
+changes in `index.html`: T1 deletes two navigation lines and extends the
+camera-failure message by one bullet (failure path only, same class as
+pass-2 S5's disclosed message); T3 adds non-visual `integrity`/`crossorigin`
+attributes. `README.md` changes: one rewritten sentence (T5) and one added
+short section (T4). Nothing else was removed.
+
+### New findings and fixes
+
+T1. **Camera-permission denial trapped the user in a Back-button loop with
+   no recovery guidance (security: camera permission handling).** Mechanism
+   (traced in code): tapping Scan pushes `#scanner`; when `start()` rejects
+   (denied permission, no camera, non-HTTPS), the catch set the error and
+   pushed `#error`. The error view's Back calls `safeBack` →
+   `history.back()` → `#scanner`, whose handler re-runs the scanner effect →
+   `start()` rejects again → pushes `#error` again. Back therefore cycles
+   scanner↔error forever; the only exits were the unlabeled header Home icon
+   or guessing browser controls, and the message never said how to re-allow
+   the camera (browsers suppress repeat prompts after denial, so the scanner
+   stayed dead for that site until settings were changed blind). The
+   missing-library branch had the identical loop. Fix (smallest): both
+   scanner-failure branches now only `setError(...)` + `setScanning(false)`
+   with no hash push — the error view already renders from error state alone
+   (hash-independent), so Back now traverses `#scanner` → home, and manual
+   search on home remains available. The search-error path keeps its single
+   `#error` push (Back from a failed search returning to a working scanner
+   is a sensible retry path, unchanged). The camera message gains one
+   bullet: "Camera is allowed in browser site settings, then reload".
+   `safeBack` itself is untouched (pass-1/2 race note stands for other
+   paths). Pinned by 2 new tests (exactly one `'error'` hash push remains;
+   settings guidance present).
+
+T2. **The UPCitemdb fallback (step 4, via corsproxy.io) is dead: the proxy
+   now requires an API key the app does not have.** Evidence (live probes,
+   Dec 15 2026, urls exactly as the app builds them): the app's bare-query
+   proxy URL returned HTTP 403 with body `{"success":false,"status":403,
+   "error":"keyless_legacy_url","message":"Anonymous legacy proxy URLs are
+   no longer supported. Use the CORSPROXY API with an API key."}`; the
+   current `?url=` form returned HTTP 401 "A valid API key is required";
+   calling UPCitemdb directly returned 200 but with
+   `Access-Control-Allow-Origin: https://www.upcitemdb.com` only, so any
+   browser fetch from the app origin is CORS-blocked (the proxy was
+   load-bearing, and it no longer works keylessly). Runtime effect before
+   the fix: every barcode miss paid one doomed proxy request (fast 403,
+   JSON parsed, `code === "OK"` false, fell through to "not found") and
+   leaked the barcode to the proxy operator for zero benefit. Fix: step 4
+   deleted (10 lines). This also resolves pass-2's noted README omission by
+   making code match the README waterfall list exactly, with no README
+   waterfall edit. Pinned by 1 new test (no `corsproxy.io` /
+   `api.upcitemdb.com` reference remains).
+
+T3. **Pinned CDN scripts/styles had no Subresource Integrity (security).**
+   Mechanism: lines 8–12 loaded five version-pinned cdnjs assets with no
+   `integrity`, so a compromised CDN response would execute with full page
+   privileges (camera permission, stored history). Fix: added
+   `integrity="sha384-…"` + `crossorigin="anonymous"` to all five pinned
+   assets (Font Awesome 6.4.0 CSS, React 18.2.0, ReactDOM 18.2.0, Babel
+   7.23.6, Html5Qrcode 2.3.8). Evidence before edit: each file fetched from
+   cdnjs and hashed with openssl and Python independently (identical
+   results); react and babel refetched and rehashed identically; the
+   ReactDOM value matches the widely published cdnjs SRI for 18.2.0
+   (`bm7MnzvK++ykSw…`); cdnjs sends `Access-Control-Allow-Origin: *` so
+   CORS-mode SRI checks pass. Full hashes are pinned in the new test.
+   Excluded deliberately: the Tailwind Play CDN script (line 7) — its URL
+   is unpinned (302 → `/3.4.17` today), so a hash would break on the next
+   publish; version-pinning it is a separate deliberate change
+   (found-not-fixed below). Pinned by 1 new test (all five hashes present,
+   exactly five integrity attributes).
+
+T4. **A fresh checkout gave no way to know how to run the app, and the
+   camera silently needs HTTPS/localhost (clean-checkout buildability +
+   README accuracy).** Evidence: README had no run instructions at all;
+   the app needs the internet for all six CDN assets and every API (clean
+   copy has zero local references — verified by grep — so offline it cannot
+   load); the code's own camera error requires HTTPS, and plain HTTP on a
+   network address is not a secure context, so `python3 -m http.server`
+   bound to a LAN IP (the obvious self-host try) shows a scanner that can
+   never start. Fix: added a short "Running it" section to README.md
+   (open `index.html`; internet needed; serve over HTTPS or localhost with
+   the exact `python3 -m http.server` → `http://localhost:8000` recipe,
+   which was exercised on the clean copy this pass: index 200, 38,574
+   bytes). Manual search unaffected (noted in the section). Pinned by
+   1 new test.
+
+T5. **README promised manual name search covers every product type; the
+   code only searches FDA + Open Food Facts by name (README accuracy).**
+   Evidence: README said typing "the brand name" pulls up "the exact same"
+   information for any product, but the name branch tries only
+   `openfda.brand_name` then the Open Food Facts name search — a beauty or
+   general-products brand typed by name always missed, even though its
+   barcode would have been found via steps 2. Fix: the README sentence now
+   reads "the barcode number for any product, or a medicine or food brand
+   name". Extending name search to the other domains would be a feature,
+   out of scope. Pinned by 1 new test.
+
+### Reviewed in pass 3, intentionally unchanged (restated)
+
+- **Exported components: none exist to harden.** Grep sweep found no
+  Android manifest, no web app manifest, no service worker, no iframe/
+  embed, no `postMessage`, no `dangerouslySetInnerHTML` in the tree (this
+  is a single static HTML file, not an installable app). The web-equivalent
+  exported surface is the CDN loads (T3), the API calls, and plaintext
+  `localStorage` history (readable by any script on the origin; Clear
+  History exists; no XSS sink found in passes 1–2). No secrets in tree
+  (rescan this pass: no matches). Camera frames are decoded locally by
+  Html5Qrcode; only decoded text/queries leave the device, to the product
+  APIs above (by design).
+- **Clean-checkout buildability otherwise holds.** Fresh copy of the tree:
+  `node --test tests/fixes.test.js` passes with no install step (zero
+  dependencies; no package.json by design), and the copy serves correctly
+  over localhost HTTP (index/README/tests 200). All six CDN URLs answered
+  (200s; Tailwind 302→3.4.17 is its normal Play-CDN behavior). The only
+  missing local file is the optional `favicon.ico` (404; browsers degrade
+  gracefully — cosmetic, left). CRLF endings in `index.html` preserved
+  (562 CRLF, 0 LF-only after edits).
+- **Other README claims verified against code:** up-to-54px clamp ✓;
+  allergen/warning alert boxes ✓; single-file/no-install ✓ (with T4's
+  internet/HTTPS caveats now stated); waterfall list now matches code
+  exactly after T2 ✓. "Traditional 1D barcodes": the fetched
+  Html5Qrcode 2.3.8 bundle contains CODE_128/CODE_39/EAN_13/EAN_8/UPC_A/
+  UPC_E/CODABAR decoders, so the claim is supported by the library;
+  runtime scanning remains unverified (below). Left as marketing-true:
+  "instantly" (waterfall latency already disclosed in pass 1).
+- **Camera handling left as-is:** deep-linking to `#scanner` auto-prompts
+  on load (user followed a link to the app; gating on a gesture tap would
+  be a redesign); one generic failure message for all `start()` rejections
+  (insecure context vs denied vs missing camera now includes the settings
+  bullet, T1); `facingMode: "environment"` preference unchanged.
+- **Pass-1/2 found-not-fixed items all stand**, except T1 removes the
+  camera-failure instance of the Back-loop symptom (the general `safeBack`
+  100 ms race, waterfall latency/no-abort, unbounded history growth, CDN
+  runtime assumptions, and unverified API semantics are unchanged).
+  New note: Tailwind Play CDN SRI/version-pin (see T3 exclusion) and
+  third-party image hosts learning the viewer's IP from product images
+  are inherent to the current design; left.
+
+### Tests (pass 3)
+
+`tests/fixes.test.js` extended from 34 to **40 tests** (6 new: T1×2, T2,
+T3, T4, T5). Exact results on this machine (Node v24.21.0):
+
+- Command: `cd Universal-Magnifier-App && node --test tests/fixes.test.js`
+- Result: **tests 40, pass 40, fail 0**, exit code 0 (run cleanly after a
+  first run whose wrapper shell mangled `PIPESTATUS` — same artifact
+  pass 2 hit; the clean rerun is the true exit code above).
+- Clean-checkout proof: fresh copy to `/tmp/final-check`, same command →
+  **40/40, exit 0**, no install performed. Pre-fix baseline this pass was
+  34/34 (`/tmp/clean-checkout` copy, also served 200 over
+  `python3 -m http.server` before being stopped).
+- Live probes (read-only): six CDN HEADs (200 ×5, Tailwind 302→/3.4.17);
+  corsproxy bare form 403 `keyless_legacy_url`, `?url=` form 401,
+  UPCitemdb direct 200 with origin-pinned CORS (quoted in T2); SRI hashes
+  computed by openssl + Python independently, refetch-stable (T3).
+- HTML sanity: Python `html.parser` fed the full file without error;
+  doctype present; 7 `<script>` opens and 7 closes; `createRoot` intact;
+  exactly 1 remaining `'error'` hash push; 0 proxy references;
+  5 integrity attributes matching the fetched files byte-for-byte.
+- Secret scan over `index.html` + `README.md`: no matches.
+- No build command exists (single-file CDN app); none was faked. The
+  clean-copy serve + test run above is the buildability check.
+
+### Unverified (pass 3, plainly)
+
+- T1's Back traversal after camera denial in a real browser (history
+  stack behavior, suppressed reprompt): **not verified** — traced in code
+  and pinned statically; no browser session, per instructions.
+- SRI enforcement in a real browser (a wrong byte would blank the app):
+  hashes verified by fetching the exact pinned URLs and hashing with two
+  independent tools plus refetch stability, but **not** by a browser load.
+- Camera scanning itself (1D decode defaults, `facingMode` fallback,
+  permission prompts): **not verified** with any camera/browser.
+- Live product APIs (OpenFacts domains, FDA) beyond the CDN/proxy probes
+  quoted in T2/T3: **not verified** this pass.
+- `file://` opening and Safari camera behavior: **not verified**; README
+  now steers camera users to HTTPS/localhost without claiming file://
+  behavior either way.
+- Everything passes 1–2 listed remains unverified: browser back-button
+  timing on non-camera paths, screen-reader behavior, Tailwind runtime
+  class generation, and browser JSX compilation after the edits. The app
+  was not executed in a browser in any pass.

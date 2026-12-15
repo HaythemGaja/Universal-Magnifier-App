@@ -27,7 +27,7 @@ Beauty & Personal Care: Cosmetics, soaps, and shampoos (Powered by Open Beauty F
 
 General Products: Cleaning supplies and household goods (Powered by Open Products Facts)
 
-⌨️ Manual Search Fallback: Barcode won't scan? Easily type in the barcode number or the brand name (e.g., "Tylenol") to pull up the exact same large-print information.
+⌨️ Manual Search Fallback: Barcode won't scan? Type in the barcode number for any product, or a medicine or food brand name (e.g., "Tylenol"), to pull up the exact same large-print information.
 
 ⚠️ Allergen & Warning Alerts: Automatically highlights known allergens in food and crucial medical warnings in distinct, color-coded alert boxes.
 
@@ -44,3 +44,7 @@ Parents & Conscious Consumers: Anyone who wants to easily read and understand th
 Technical Details
 
 MagnifyAll is a lightweight, single-page React application utilizing Tailwind CSS for responsive, accessible styling. It leverages the HTML5-QRCode library for browser-based camera scanning and interfaces with multiple RESTful APIs (Open Food/Beauty/Products Facts and the US FDA API) to fetch real-time product data.
+
+Running it
+
+Open index.html in a browser. An internet connection is needed to load the app's libraries and product databases. For camera scanning, serve this folder over HTTPS or localhost — for example, run `python3 -m http.server` in this folder and visit http://localhost:8000. Plain HTTP on a network address blocks the camera in most browsers, so the scanner will not start there; manual barcode and name search still work.

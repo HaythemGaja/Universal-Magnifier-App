@@ -212,3 +212,44 @@ test('cleanFdaText handles a space before the heading colon', () => {
   assert.equal(cleanFdaText(['ACTIVE INGREDIENT : Oxygen']), 'Oxygen');
   assert.equal(cleanFdaText(['WARNINGS : Keep away']), 'Keep away');
 });
+
+// Pass 3 (targeted: buildability, README accuracy, camera/exported security).
+const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+
+test('camera-start failure does not push an error entry that loops Back into the scanner', () => {
+  const hits = html.split("window.location.hash = 'error'").length - 1;
+  assert.equal(hits, 1, 'only the search-error path may push the error hash');
+  assert.ok(html.includes('setError(msg);'), 'camera error state missing');
+  assert.ok(html.includes('Barcode scanner failed to load'), 'missing-library error missing');
+});
+
+test('camera permission message tells the user how to re-allow the camera', () => {
+  assert.ok(html.includes('browser site settings'), 're-allow guidance missing');
+});
+
+test('dead UPCitemdb proxy step is removed', () => {
+  assert.ok(!html.includes('corsproxy.io'), 'corsproxy reference remains');
+  assert.ok(!html.includes('api.upcitemdb.com'), 'UPCitemdb reference remains');
+});
+
+test('pinned CDN assets carry SRI hashes', () => {
+  const hashes = [
+    'iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0',
+    'tMH8h3BGESGckSAVGZ82T9n90ztNXxvdwvdM6UoR56cYcf+0iGXBliJ29D+wZ/x8',
+    'bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh',
+    'sw98ksifz4z7bpf5bssQYm0RlqkUsNXcYh7KqhO3+SIrvf3+mf0kQRNxaCWcgzjG',
+    'c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+',
+  ];
+  for (const h of hashes) assert.ok(html.includes(`integrity="sha384-${h}"`), `missing SRI ${h}`);
+  assert.equal(html.split('integrity="sha384-').length - 1, 5);
+});
+
+test('README documents how to run the app from a clean checkout', () => {
+  assert.ok(readme.includes('python3 -m http.server'), 'local-serve instruction missing');
+  assert.ok(readme.includes('localhost'), 'localhost guidance missing');
+  assert.ok(readme.includes('internet connection is needed'), 'internet requirement missing');
+});
+
+test('README scopes manual name search to the databases it actually queries', () => {
+  assert.ok(readme.includes('medicine or food brand name'), 'name-search scope missing');
+});
