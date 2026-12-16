@@ -572,3 +572,188 @@ T3, T4, T5). Exact results on this machine (Node v24.21.0):
   timing on non-camera paths, screen-reader behavior, Tailwind runtime
   class generation, and browser JSX compilation after the edits. The app
   was not executed in a browser in any pass.
+
+---
+
+## Fourth pass — performance and accessibility only (Ember fourth session)
+
+Scope per the pass-4 prompt and Ember-Plan-Dec15.md bar: NEW theme only.
+Pass-1 fixes 1–14, pass-2 fixes S1–S8, and pass-3 fixes T1–T5 above were
+read and left in place, not redone. Tree read whole again: `index.html`
+(567 lines after edits), `README.md`, `tests/fixes.test.js`. Every fix
+below carries evidence gathered this pass before the edit (quoted inline):
+a full handler inventory (18 `onClick` sites traced), WCAG contrast
+ratios computed from the Tailwind palette hex values, cold-connection
+timings per API host, and CDN download sizes. No commit, push, or remote
+touched (this tree is not a git checkout); no emulator or browser started;
+the only network use was read-only size/timing probes against the CDN/API
+URLs the app itself uses.
+
+Disclosures: nothing was removed. No layout, content, or row-order/
+visibility changes. Visible changes are limited to one shade darker text
+(P4-4: `text-slate-400` → `text-slate-500` at 11 text sites; the decorative
+chevron icon keeps slate-400). Everything else is non-visual: preconnect
+hints (P4-1), `aria-current`/`aria-pressed` attributes (P4-2/P4-3), and a
+`prefers-reduced-motion` rule that only takes effect for users who set
+that OS/browser preference (P4-5). Five lines added (4 preconnects, 1 CSS).
+
+### New findings and fixes (all in `index.html` unless noted)
+
+P4-1. **Performance: the waterfall paid cold connection setup per API host,
+   sequentially.** Mechanism (traced in code + timed probes): the first
+   fetch to each of the four API origins pays DNS + TCP + TLS on the
+   search critical path, and the sequential waterfall (food → beauty →
+   products → FDA) pays it one host at a time. Measured cold TLS-ready
+   times on this machine (`curl -w time_appconnect`, Dec 15 2026):
+   world.openfoodfacts.org 0.300 s, world.openbeautyfacts.org 0.807 s,
+   world.openproductsfacts.org 0.542 s, api.fda.gov 0.704 s — up to ~2.4 s
+   of pure setup stacked across a full miss path, before any request
+   bytes. Fix: four `<link rel="preconnect" … crossorigin>` hints (lines
+   7–10) so setup happens during page load, off the search path;
+   `crossorigin` matches the CORS-mode `fetch` calls that reuse the
+   sockets. Benefit is deliberately modest and stated as such: it hides
+   setup, it does not remove sequential-request latency (see
+   found-not-fixed). Pinned by 1 new test.
+
+P4-2. **Accessibility: bottom-nav current page was conveyed by colour
+   alone.** Mechanism (traced): the three nav buttons switch only
+   `text-indigo-600`/`text-slate-500` classes from `currentHash` state
+   (pass-2 S4); no `aria-current` anywhere (`grep` count 0 pre-fix), so
+   assistive tech announced three identical buttons with no current-page
+   state. Fix: `aria-current={…?'page':undefined}` on all three buttons
+   (lines 542, 545, 548), driven by the same `currentHash` state.
+   Non-visual attribute, same class as pass-1 fix 11. Pinned by 1 new test.
+
+P4-3. **Accessibility: history tab state was conveyed visually only.**
+   Mechanism (traced): Found/Missed buttons signal the active tab only
+   via border/text colour classes; no pressed state was exposed
+   (`grep aria-pressed` count 0 pre-fix). Fix: `aria-pressed={historyTab===…}`
+   on both buttons (lines 461–462). Pinned by 1 new test.
+
+P4-4. **Accessibility: slate-400 text failed WCAG AA contrast — in an app
+   built for low-vision users.** Evidence (computed from palette hex,
+   pre-fix): `text-slate-400` (#94a3b8) on white = **2.56:1**, below AA
+   for normal text (4.5:1) and even for large text (3:1). It carried real
+   text at 11 sites: the three inactive bottom-nav labels (12 px),
+   inactive history-tab labels, both empty-history messages, and the
+   "Not listed" / "Ingredient list not public yet." / "No description."
+   placeholders. Fix: those 11 sites now use `text-slate-500` (#64748b =
+   **4.76:1** on white, 4.55:1 on slate-50 — AA pass for normal text).
+   The one remaining `text-slate-400` is the decorative chevron icon on
+   history rows (467→472), whose row already carries its name/query as
+   text; icons that are decoration are not text and were left alone.
+   Pinned by 1 new test (exactly one slate-400 remains, on the chevron).
+
+P4-5. **Accessibility: the loading spinner spun with no reduced-motion
+   guard.** Evidence: `grep prefers-reduced-motion` count 0 pre-fix; the
+   `fa-spin` loader (initial loader line 32, loading view) rotates
+   continuously for the whole search — which on a waterfall miss can last
+   tens of seconds (see found-not-fixed). Fix: one CSS rule in the
+   existing `<style>` block — `@media (prefers-reduced-motion: reduce)
+   { .fa-spin { animation: none; } }` (line 31). The page `<style>` sits
+   after the Font Awesome `<link>`, so at equal specificity this wins
+   when the media matches; users without the preference see no change.
+   Pinned by 1 new test.
+
+### Reviewed in pass 4, intentionally unchanged (restated)
+
+- **Handler inventory, no other unreachable controls found.** All 18
+  `onClick` sites traced: every control except the header `<h1>` title
+  (next bullet) and the two history rows is a native `<button>` (Scan,
+  Find Details, Back ×3, Clear History, text-size ×2, Home ×3, Scan Next
+  Item, nav ×3, tabs ×2) or the search `<input>` — all keyboard-operable,
+  with the pass-1 focus-visible CSS covering `button`/`a`/`[role=button]`.
+  The two history-row `<div role="button">` rows already carry tabIndex +
+  Enter/Space from pass 1. No new unreachable control was found beyond
+  P4-2/P4-3's missing state exposure.
+- **Header `<h1 onClick>` title click: still not keyboard-focusable —
+  pass-1 decision restated, not redone.** Its function (`resetApp`) is
+  reachable by keyboard at all times via the adjacent labelled Home
+  button (line 418 post-edit), and on the product view via the text Home
+  button. The function is reachable; the duplicate title affordance is
+  not, and adding a second adjacent tab stop was pass 1's stated reason
+  to leave it. Nothing in pass 4 changes that balance.
+- **Passes 1–3 restatements stand** (not re-litigated, per instructions):
+  no XSS sink; leading zeros preserved via `type="text"`; −6/+6 clamp to
+  16–54 px matches the README; `currentSearchId` stale-result guard and
+  the S2 scanner races work as pinned; `safeBack` 100 ms race, unbounded
+  history growth, and unverified API semantics unchanged. README needed
+  no pass-4 edit (no behaviour it describes changed).
+
+### Found, not fixed (mechanism stated)
+
+- **Sequential waterfall latency; no abort on navigate-away (restated,
+  arithmetic updated).** A barcode miss now tries up to 9 sequential
+  fetches (2 food + up to 4 beauty/products + up to 3 FDA) × 8 s timeout
+  ≈ **72 s worst case** under the spinner (pass 1 quoted ~87 s including
+  the 15 s proxy step deleted in pass 3 T2), and navigating home discards
+  results via `searchId` while the fetches keep running (each
+  `fetchWithTimeout` owns a private `AbortController`). Parallelising
+  the fallback steps would cut miss latency but changes winner semantics
+  when two databases both hit (sequential order is the priority) and
+  fires requests the sequential path skips after an early hit; verifying
+  either needs browser timing. P4-1 hides only connection setup. Not
+  restructured blind.
+- **CDN load weight dominates first paint (restated with fresh
+  measurements).** `curl` sizes today: Babel standalone 2,844,761 bytes
+  (transpiled in-browser on every load), Tailwind Play CDN 407,279,
+  Html5Qrcode 375,364, ReactDOM 131,882, Font Awesome CSS 102,025, React
+  10,737 as measured — ~3.87 MB total, all parser-blocking in `<head>`
+  (the inline spinner itself cannot paint until they download). The real
+  fix is a build step (precompiled JSX, compiled CSS, bundled/subset
+  icons), which is a redesign and out of scope for every pass so far.
+  Adding `defer` was not attempted: script order versus Babel's
+  DOMContentLoaded transform and Tailwind's early DOM observation cannot
+  be verified without a browser, and a wrong guess blanks the app.
+- **Focus drops to `<body>` on view swaps; the product view has no
+  announcement.** When Home unmounts for the scanner/product views, the
+  focused button disappears and keyboard focus resets to the top; the
+  product view (unlike loading `role="status"` and error `role="alert"`,
+  pass-2 S6) is silent. The product remains browseable by headings, so
+  nothing is unreachable, but a proper fix (focus management and/or a
+  live region that exists before insertion) needs a browser plus
+  assistive-technology verification. Not changed blind.
+- **`safeBack` 100 ms race; unbounded history (restated).** Pass-4
+  performance footnote only: with no cap, every search re-stringifies the
+  whole history into `localStorage` and the history view renders every
+  row — cost grows linearly with use. A cap/dedup choice changes the
+  `Found (n)` counts and remains a product decision (passes 1–3).
+- **Scanner decode rate (fps 10) is a CPU/battery cost; library-injected
+  `#reader` buttons unverified.** Both need a real camera/browser to
+  measure or even see; neither was guessed at.
+
+### Tests (pass 4)
+
+`tests/fixes.test.js` extended from 40 to **45 tests** (5 new: P4-1,
+P4-2, P4-3, P4-4, P4-5; no pass-1–3 test needed changing — the pass-2
+bottom-nav pin still passes because the class comparisons it checks are
+untouched). Exact results on this machine (Node v24.21.0):
+
+- Command: `cd Universal-Magnifier-App && node --test tests/fixes.test.js`
+- Result: **tests 45, pass 45, fail 0**, exit code 0 (run cleanly, no
+  pipe, so the exit code is the suite's own). Pre-edit baseline this
+  pass: 40/40, exit 0.
+- Clean-copy proof: fresh copy to `/tmp/pass4-check`, same command →
+  **45/45, exit 0**; the copy also served `index.html` HTTP 200
+  (39,024 bytes, preconnects present) via an in-process
+  `python3 -m http.server` equivalent, stopped after.
+- No build command exists (single-file CDN app); none was faked.
+- HTML sanity: Python `html.parser` fed the full file without error;
+  doctype present; 7 `<script>` opens and 7 closes; `ReactDOM.createRoot`
+  intact; CRLF line endings preserved throughout (567 CRLF, 0 LF-only;
+  +5 lines = 4 preconnects + 1 CSS rule).
+- Secret scan over `index.html` + `README.md`: no matches (empty list).
+
+### Unverified (pass 4, plainly)
+
+- Preconnect socket reuse for the CORS-mode API fetches, and any actual
+  millisecond saving in a real browser: **not verified** — setup times
+  were measured with `curl`, reuse was not observed in a browser.
+- `aria-current` / `aria-pressed` announcements and the reduced-motion
+  stop: **not verified** with assistive technology or a browser; pinned
+  by markup/CSS tests only. Contrast ratios are computed from palette
+  hex values, not sampled from rendered pixels.
+- Everything passes 1–3 listed remains unverified: real camera scanning,
+  live API responses, browser back-button/`safeBack` timing, Tailwind
+  runtime class generation, and browser JSX compilation after the edits.
+  The app was not executed in a browser in any pass, pass 4 included.

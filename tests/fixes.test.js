@@ -253,3 +253,32 @@ test('README documents how to run the app from a clean checkout', () => {
 test('README scopes manual name search to the databases it actually queries', () => {
   assert.ok(readme.includes('medicine or food brand name'), 'name-search scope missing');
 });
+
+// Pass 4 (performance and accessibility only).
+test('API origins are preconnected so the waterfall does not pay cold setup per host', () => {
+  const hosts = ['https://world.openfoodfacts.org', 'https://world.openbeautyfacts.org', 'https://world.openproductsfacts.org', 'https://api.fda.gov'];
+  for (const h of hosts) assert.ok(html.includes(`<link rel="preconnect" href="${h}" crossorigin>`), `missing preconnect for ${h}`);
+  assert.equal(html.split('rel="preconnect"').length - 1, 4);
+});
+
+test('bottom nav marks the current page for assistive tech, not colour alone', () => {
+  assert.equal(html.split('aria-current={currentHash===').length - 1, 3);
+  assert.ok(html.includes("aria-current={currentHash===''?'page':undefined}"));
+  assert.ok(html.includes("aria-current={currentHash==='#scanner'?'page':undefined}"));
+  assert.ok(html.includes("aria-current={currentHash==='#history'?'page':undefined}"));
+});
+
+test('history tabs expose their pressed state', () => {
+  assert.ok(html.includes('aria-pressed={historyTab==="success"}'));
+  assert.ok(html.includes('aria-pressed={historyTab==="failed"}'));
+  assert.equal(html.split('aria-pressed=').length - 1, 2);
+});
+
+test('spinner honours prefers-reduced-motion', () => {
+  assert.ok(html.includes('@media (prefers-reduced-motion: reduce) { .fa-spin { animation: none; } }'));
+});
+
+test('low-contrast slate-400 is used only for the decorative chevron, not text', () => {
+  assert.equal(html.split('text-slate-400').length - 1, 1);
+  assert.ok(html.includes('fa-chevron-right text-slate-400'));
+});

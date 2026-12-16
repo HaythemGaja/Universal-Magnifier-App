@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MagnifyAll - Product Reader</title>
+    <link rel="preconnect" href="https://world.openfoodfacts.org" crossorigin>
+    <link rel="preconnect" href="https://world.openbeautyfacts.org" crossorigin>
+    <link rel="preconnect" href="https://world.openproductsfacts.org" crossorigin>
+    <link rel="preconnect" href="https://api.fda.gov" crossorigin>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" integrity="sha384-tMH8h3BGESGckSAVGZ82T9n90ztNXxvdwvdM6UoR56cYcf+0iGXBliJ29D+wZ/x8" crossorigin="anonymous"></script>
@@ -24,6 +28,7 @@
         #reader a { display: none !important; }
         #reader__dashboard_section_csr span { font-size: 18px; }
         body { -webkit-tap-highlight-color: transparent; }
+        @media (prefers-reduced-motion: reduce) { .fa-spin { animation: none; } }
     </style>
 </head>
 <body class="bg-gradient-to-b from-slate-50 to-slate-100 font-sans text-slate-900">
@@ -335,7 +340,7 @@
                                     </li>
                                 ))}
                             </ul>
-                        ) : <p className="text-slate-400 italic p-4">Ingredient list not public yet.</p>}
+                        ) : <p className="text-slate-500 italic p-4">Ingredient list not public yet.</p>}
                     </div>
                 </>
             );
@@ -360,7 +365,7 @@
                     )}
                     <div className="p-6 border-b">
                         <h3 className="text-xl font-bold text-slate-800 flex gap-2"><i className="fa-solid fa-pills text-teal-600"></i> Active Ingredients</h3>
-                        {productData.active_ingredient ? <p style={{fontSize:`${textSize}px`}} className="text-slate-700 bg-teal-50/50 p-3 rounded-lg">{cleanFdaText(productData.active_ingredient)}</p> : <p className="text-slate-400 italic">Not listed</p>}
+                        {productData.active_ingredient ? <p style={{fontSize:`${textSize}px`}} className="text-slate-700 bg-teal-50/50 p-3 rounded-lg">{cleanFdaText(productData.active_ingredient)}</p> : <p className="text-slate-500 italic">Not listed</p>}
                     </div>
                     {productData.warnings && (
                         <div className="p-6 border-b bg-amber-50">
@@ -370,7 +375,7 @@
                     )}
                     <div className="p-6">
                         <h3 className="text-lg font-bold text-slate-600 mb-2">Inactive Ingredients</h3>
-                        {productData.inactive_ingredient ? <p style={{fontSize:`${Math.max(textSize-4,16)}px`}} className="text-slate-600">{cleanFdaText(productData.inactive_ingredient)}</p> : <p className="text-slate-400 italic">Not listed</p>}
+                        {productData.inactive_ingredient ? <p style={{fontSize:`${Math.max(textSize-4,16)}px`}} className="text-slate-600">{cleanFdaText(productData.inactive_ingredient)}</p> : <p className="text-slate-500 italic">Not listed</p>}
                     </div>
                 </>
             );
@@ -389,7 +394,7 @@
                     </div>
                     <div className="p-6">
                         <h3 className="text-xl font-bold text-slate-800 flex gap-2"><i className="fa-solid fa-circle-info text-indigo-600"></i> Description</h3>
-                        {productData.description ? <p style={{fontSize:`${textSize}px`,lineHeight:1.6}} className="text-slate-700 bg-slate-50 p-4 rounded-lg">{productData.description}</p> : <p className="text-slate-400 italic p-4">No description.</p>}
+                        {productData.description ? <p style={{fontSize:`${textSize}px`,lineHeight:1.6}} className="text-slate-700 bg-slate-50 p-4 rounded-lg">{productData.description}</p> : <p className="text-slate-500 italic p-4">No description.</p>}
                     </div>
                 </>
             );
@@ -453,8 +458,8 @@
                                     <div className="w-16"></div>
                                 </div>
                                 <div className="flex border-b border-slate-200 mb-4">
-                                    <button onClick={() => setHistoryTab("success")} className={`flex-1 py-2 font-bold border-b-2 ${historyTab==="success"?"border-indigo-500 text-indigo-700":"border-transparent text-slate-400"}`}>Found ({history.success.length})</button>
-                                    <button onClick={() => setHistoryTab("failed")} className={`flex-1 py-2 font-bold border-b-2 ${historyTab==="failed"?"border-red-400 text-red-600":"border-transparent text-slate-400"}`}>Missed ({history.failed.length})</button>
+                                    <button onClick={() => setHistoryTab("success")} aria-pressed={historyTab==="success"} className={`flex-1 py-2 font-bold border-b-2 ${historyTab==="success"?"border-indigo-500 text-indigo-700":"border-transparent text-slate-500"}`}>Found ({history.success.length})</button>
+                                    <button onClick={() => setHistoryTab("failed")} aria-pressed={historyTab==="failed"} className={`flex-1 py-2 font-bold border-b-2 ${historyTab==="failed"?"border-red-400 text-red-600":"border-transparent text-slate-500"}`}>Missed ({history.failed.length})</button>
                                 </div>
                                 <div className="space-y-3 max-h-[50vh] overflow-y-auto">
                                     {historyTab==="success" && history.success.map((item,i)=>(
@@ -467,7 +472,7 @@
                                             <i className="fa-solid fa-chevron-right text-slate-400"></i>
                                         </div>
                                     ))}
-                                    {historyTab==="success" && history.success.length===0 && <p className="text-slate-400 text-center py-6">No successful scans yet.</p>}
+                                    {historyTab==="success" && history.success.length===0 && <p className="text-slate-500 text-center py-6">No successful scans yet.</p>}
                                     {historyTab==="failed" && history.failed.map((item,i)=>(
                                         <div key={i} role="button" tabIndex={0} onKeyDown={retryKeyDown(item.query)} className="p-3 bg-red-50 rounded-xl hover:bg-red-100 flex justify-between items-center cursor-pointer"
                                             onClick={() => retrySearch(item.query)}>
@@ -478,7 +483,7 @@
                                             <i className="fa-solid fa-redo text-red-400"></i>
                                         </div>
                                     ))}
-                                    {historyTab==="failed" && history.failed.length===0 && <p className="text-slate-400 text-center py-6">No failed scans.</p>}
+                                    {historyTab==="failed" && history.failed.length===0 && <p className="text-slate-500 text-center py-6">No failed scans.</p>}
                                 </div>
                                 {(history.success.length>0 || history.failed.length>0) && (
                                     <button onClick={()=>{if(confirm('Clear all?')) setHistory({success:[],failed:[]});}} className="w-full mt-4 py-2 text-red-500 font-bold hover:bg-red-50 rounded-lg">Clear History</button>
@@ -534,13 +539,13 @@
 
                     {showBottomNav && (
                         <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-center py-2 z-20">
-                            <button onClick={() => window.location.hash = ''} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash===''?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = ''} aria-current={currentHash===''?'page':undefined} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash===''?'text-indigo-600':'text-slate-500'}`}>
                                 <i className="fa-solid fa-house text-2xl"></i><span className="text-xs font-semibold">Home</span>
                             </button>
-                            <button onClick={() => window.location.hash = 'scanner'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#scanner'?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = 'scanner'} aria-current={currentHash==='#scanner'?'page':undefined} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#scanner'?'text-indigo-600':'text-slate-500'}`}>
                                 <i className="fa-solid fa-camera text-2xl"></i><span className="text-xs font-semibold">Scan</span>
                             </button>
-                            <button onClick={() => window.location.hash = 'history'} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#history'?'text-indigo-600':'text-slate-400'}`}>
+                            <button onClick={() => window.location.hash = 'history'} aria-current={currentHash==='#history'?'page':undefined} className={`flex flex-col items-center gap-1 px-4 py-1 rounded-lg ${currentHash==='#history'?'text-indigo-600':'text-slate-500'}`}>
                                 <i className="fa-solid fa-clock-rotate-left text-2xl"></i><span className="text-xs font-semibold">History</span>
                             </button>
                         </nav>
